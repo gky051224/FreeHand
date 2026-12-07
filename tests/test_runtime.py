@@ -410,7 +410,13 @@ def test_the_model_views_an_image_by_adding_it_to_the_transcript(tmp_path):
         assert load_runtime(h).Agent(h).run() == 0
     finally:
         srv.close()
-    parts = [c for i in srv.requests[1]["input"] if isinstance(i.get("content"), list) for c in i["content"]]
+    previous, sent = (request["input"] for request in srv.requests)
+    assert sent[:len(previous)] == previous
+    reasoning, tool_call, tool_result, image = sent[len(previous):len(previous) + 4]
+    assert reasoning["type"] == "reasoning" and reasoning["encrypted_content"] == "enc0"
+    assert tool_call["type"] == "function_call" and tool_call["call_id"] == "call_bash_1"
+    assert tool_result["type"] == "function_call_output" and tool_result["call_id"] == tool_call["call_id"]
+    parts = image["content"]
     assert any(c.get("type") == "input_image" and c["image_url"].startswith("data:image/png;base64,") for c in parts)
     assert meta(h)["transcript_edits"] == 1 and meta(h)["status"] == "done"
     edits = [json.loads(ln) for ln in (h / "log" / "journal.jsonl").read_text().splitlines() if '"transcript_edit"' in ln]
