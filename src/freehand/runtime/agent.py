@@ -1026,7 +1026,11 @@ class Agent:
         before = self.saved_len
         old = self.items[:before]
         viewed = viewed_images(old, items) if when != "between turns" else None
-        append_view = viewed is not None and items[:before] == old
+        # The journal only counts new image payloads, but an appended screenshot may repeat an earlier one.
+        append_view = (
+            when != "between turns" and items[:before] == old
+            and (viewed is not None or viewed_images([], items[before:]) is not None)
+        )
         self.trace.edit(self.meta["turn"], when, old, items)
         self.items = self.items + items[before:] if append_view else items + tail
         self.transcript_sha = sha(raw)
