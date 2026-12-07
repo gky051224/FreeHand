@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import io
 import re
+import shutil
 import subprocess
 import sys
+from unittest.mock import Mock
 
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
@@ -59,6 +61,30 @@ def test_clipboard_image_on_macos(monkeypatch):
     assert inputs.clipboard_image() == PNG
     monkeypatch.setattr(subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(args, 0, b"", b""))
     assert inputs.clipboard_image() is None
+
+
+def test_text_copy_falls_back_quietly_to_xclip(tmp_path, monkeypatch, capfd):
+    clipboard = tmp_path / "clipboard"
+    run_python = subprocess.run
+
+    def run_clipboard(cmd, **kwargs):
+        if cmd == ["wl-copy"]:
+            script = "import sys; print('clipboard output'); print('No Wayland display', file=sys.stderr); sys.exit(1)"
+            return run_python([sys.executable, "-c", script], **kwargs)
+        assert cmd == ["xclip", "-selection", "clipboard"]
+        script = "import pathlib, sys; pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read())"
+        return run_python([sys.executable, "-c", script, str(clipboard)], **kwargs)
+
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda name: name if name in {"wl-copy", "xclip"} else None)
+    monkeypatch.setattr(subprocess, "run", run_clipboard)
+    output = Mock(spec=DummyOutput)
+
+    tui.copy_to_clipboard("Copied text", output)
+
+    assert capfd.readouterr() == ("", "")
+    assert clipboard.read_bytes() == b"Copied text"
+    output.write_raw.assert_not_called()
 
 
 def test_replies_have_no_padding_around_them():
